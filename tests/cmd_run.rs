@@ -165,16 +165,17 @@ async fn declare_architecture(graphroot: &Path, tag: &str, architecture: &str) {
 }
 
 /// Annotations the launcher must accept or reject, and whether it accepts them.
-fn architecture_cases() -> [(&'static str, bool); 3] {
+fn architecture_cases() -> [(Option<&'static str>, bool); 4] {
     let normalized = match std::env::consts::ARCH {
         "x86_64" => "amd64",
         "aarch64" => "arm64",
         other => other,
     };
     [
-        (std::env::consts::ARCH, true),
-        (normalized, true),
-        ("not-this-host", false),
+        (None, true),
+        (Some(std::env::consts::ARCH), true),
+        (Some(normalized), true),
+        (Some("not-this-host"), false),
     ]
 }
 
@@ -575,7 +576,9 @@ async fn run_checks_image_architecture_before_launch() {
         let tmp = TempDir::new().unwrap();
         let g = graphroot(&tmp);
         populate_bootable(&g, "myapp:1").await;
-        declare_architecture(&g, "myapp:1", architecture).await;
+        if let Some(architecture) = architecture {
+            declare_architecture(&g, "myapp:1", architecture).await;
+        }
         let record = tmp.path().join("argv.txt");
         let stub = make_stub_dillo(tmp.path());
         let assert = Command::cargo_bin("pichi")
@@ -586,12 +589,12 @@ async fn run_checks_image_architecture_before_launch() {
             .assert();
         if accepted {
             assert.success();
-            assert!(record.is_file(), "{architecture} must launch");
+            assert!(record.is_file(), "{architecture:?} must launch");
         } else {
             let assert = assert.failure();
             let stderr = String::from_utf8_lossy(&assert.get_output().stderr);
             assert!(stderr.contains("does not match host"), "{stderr}");
-            assert!(!record.exists(), "{architecture} must not launch");
+            assert!(!record.exists(), "{architecture:?} must not launch");
         }
     }
 }
@@ -602,7 +605,9 @@ async fn build_checks_image_architecture_before_launch() {
         let tmp = TempDir::new().unwrap();
         let g = graphroot(&tmp);
         populate_bootable(&g, "builder:1").await;
-        declare_architecture(&g, "builder:1", architecture).await;
+        if let Some(architecture) = architecture {
+            declare_architecture(&g, "builder:1", architecture).await;
+        }
         build_repo::prepare(tmp.path());
         let record = tmp.path().join("argv.txt");
         let stub = make_stub_dillo(tmp.path());
@@ -622,9 +627,9 @@ async fn build_checks_image_architecture_before_launch() {
         assert_eq!(
             stderr.contains("does not match host"),
             !accepted,
-            "{architecture}: {stderr}"
+            "{architecture:?}: {stderr}"
         );
-        assert_eq!(record.exists(), accepted, "{architecture}: {stderr}");
+        assert_eq!(record.exists(), accepted, "{architecture:?}: {stderr}");
     }
 }
 
